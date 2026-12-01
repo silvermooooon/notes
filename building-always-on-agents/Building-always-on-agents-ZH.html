@@ -1,0 +1,187 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>构建持续运行的智能体（Always-on Agents）— Anthropic 官方文章中文译本</title>
+<style>
+:root{--ink:#1a1a1a;--muted:#5c5c5c;--line:#e6e2db;--bg:#fff;--soft:#f7f4ee;--accent:#d9732b;--max:820px}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",Arial,"Noto Sans SC",sans-serif;line-height:1.8;font-size:17px}
+.wrap{max-width:var(--max);margin:0 auto;padding:48px 24px 80px}
+.meta{color:var(--muted);font-size:14px;display:flex;flex-wrap:wrap;gap:16px;border-bottom:1px solid var(--line);padding-bottom:16px;margin-bottom:24px}
+h1{font-size:32px;line-height:1.3;margin:0 0 20px;letter-spacing:-.01em}
+h2{font-size:23px;margin:44px 0 16px;border-top:1px solid var(--line);padding-top:28px}
+h3{font-size:19px;margin:32px 0 12px;color:#2b2b2b}
+p{margin:14px 0}
+ul,ol{margin:14px 0;padding-left:24px}
+li{margin:8px 0}
+figure{margin:28px 0;text-align:center}
+figure img{max-width:100%;height:auto;border:1px solid var(--line);border-radius:10px;background:var(--soft)}
+figcaption{color:var(--muted);font-size:14px;margin-top:10px}
+a{color:var(--accent)}
+.toc{background:var(--soft);border:1px solid var(--line);border-radius:12px;padding:16px 20px;margin:20px 0}
+.toc p{margin:0 0 8px;font-weight:600}
+.toc ol{margin:0}
+.ack{color:var(--muted);font-size:15px}
+.source-note{color:var(--muted);font-size:13px;margin-top:32px;border-top:1px solid var(--line);padding-top:16px}
+.trans-note{background:var(--soft);border:1px solid var(--line);border-radius:12px;padding:14px 18px;font-size:14px;color:var(--muted);margin:18px 0}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<h1>构建持续运行的智能体（Always-on Agents）</h1>
+<div class="meta">
+<span>分类：最佳实践</span><span>产品：Claude Platform</span><span>作者：William Hu</span><span>日期：2026 年 11 月 13 日</span><span>阅读时长：约 14 分钟</span>
+</div>
+
+<div class="trans-note">
+本页为 Anthropic 官方文章《Building always-on agents》的中文译本，章节结构、配图与原文一一对应。原文链接：<a href="https://claude.com/resources/articles/building-always-on-agents">https://claude.com/resources/articles/building-always-on-agents</a>
+</div>
+
+<div class="toc">
+<p>目录</p>
+<ol>
+<li>持续运行智能体背后的运行循环</li>
+<li>五个核心基础组件</li>
+<li>各组件如何组合在一起</li>
+<li>致谢</li>
+</ol>
+</div>
+
+<p>持续运行的智能体可以无限期工作，在多个会话之间自主决定行动的方式和时机。本指南讲解它们的核心基础组件，以及这些组件如何配合运行。</p>
+
+<p>过去几个月里，我们看到持续运行型智能体（always-on agents）再次受到关注。这类智能体是<strong>有状态、主动式</strong>的：它们跨会话管理上下文，并在没有直接监督的情况下采取行动。底层上，它们和其他智能体运行在同一个<strong>核心循环（core loop）</strong>上；区别在于围绕这个循环搭建的外围架构——这些基础组件控制智能体何时被唤醒、每次运行之间保留什么，以及它的工作成果如何送达用户。</p>
+
+<p>这波热潮很大程度上来自近期模型能力的进步，让持续运行的智能体在实际部署中变得可行。第一，最新模型的判断力更好：理解用户意图、判断何时主动跟进都更可靠。第二，智能变得越来越便宜，长周期任务受益最大；例如在一项长周期编程基准测试中，Opus 5.5 每个已解决任务的成本比 Opus 5 低 78%，而普通工作负载上的降幅约为 40%。</p>
+
+<p>已有客户开始询问：如何把这种体验集成到自己的产品里。有的公司想让现有智能体变得更主动，有的则想从零开始搭建。本文拆解持续运行智能体背后的基础组件，并说明它们如何组合在一起。</p>
+
+<h2>持续运行智能体背后的运行循环</h2>
+<p>持续运行的智能体并不是字面意义上“一直开着”，这只是对用户体验的一种描述。</p>
+<p>实际上，智能体大部分时间处于休眠状态，周期性地被唤醒去完成工作。每一段工作称为一次 <strong>Run（运行）</strong>：智能体接收一个事件、完成任务，然后保存本次运行产生的信息。一次 Run 在一个 <strong>Session（会话）</strong>内进行，会话即消息与工具调用的完整记录。Run 结束后，智能体回到休眠，循环无限重复。</p>
+
+<figure>
+<img src="assets/cycle.gif" alt="持续运行智能体循环示意图">
+</figure>
+
+<h2>五个核心基础组件</h2>
+<p>持续运行智能体的外围架构由五个核心基础组件构成：事件收件箱（event inbox）、定时器（timers）、记忆（memory）、权限（permissions）和发件箱（outbox）。下面逐一说明。</p>
+
+<h3>事件收件箱（Event Inbox）</h3>
+<p>大多数 AI 智能体只在用户发送消息时才运行。相比之下，持续运行的智能体可以由多种事件触发，包括 Webhook、定时任务和后台作业。</p>
+<p>一种看似直接的做法是让每个事件来源直接调用智能体，但这种方式存在几种失效场景：例如两个事件同时到达，会启动相互竞争的两个运行；运行中途崩溃，事件也可能彻底丢失。</p>
+<p>事件收件箱正是用来解决这个问题：所有来源不直接调用智能体，而是把事件发送到收件箱，由 Worker（后台工作进程）从中取出处理。</p>
+<p>最简单的版本包含三个部分：</p>
+<ul>
+<li>一份持久化的事件列表，通常是一张数据库表；</li>
+<li>一个 Handler（处理程序），通常是 HTTP 端点，负责把事件写入列表；</li>
+<li>一个 Worker，通常是后台服务，负责从列表中读取事件。</li>
+</ul>
+<p>收件箱应跟踪每个事件的状态，并可根据来源提供的唯一标识对事件去重。关系型数据库很适合做收件箱，每个事件作为一行新记录追加。我们建议一开始为每个用户建一个收件箱；如果需要更高并行度，还可以进一步拆分。</p>
+
+<figure>
+<img src="assets/event-inbox.png" alt="Event Inbox 事件收件箱流程">
+<figcaption>图：Handler 写入事件 → Event inbox 数据库表 → Worker 读取 pending → 启动 Run → 完成后标记 done</figcaption>
+</figure>
+
+<p>新事件到达时，Handler 把事件写入收件箱并唤醒 Worker。Worker 读取所有待处理事件并启动一次 Run。延续此前工作的事件（例如用户的回复）恢复已有会话，其余事件开启新会话。</p>
+<p>之后，Worker 把事件交给智能体循环，等待本次 Run 结束，并把对应事件标记为已完成。实现细节上有几个需要注意的最佳实践：</p>
+<ul>
+<li><strong>Handler 应快速回执事件。</strong>部分来源（如 Webhook 提供方）会把响应过慢视为失败。Handler 可以做轻量检查，但提示词注入等需要深入分析的风险，应留到 Run 中再检查。</li>
+<li><strong>收件箱是唯一事实来源。</strong>Worker 被唤醒时，应先从收件箱拉取最新事件；这样即使 Worker 在运行中途死亡，新的 Worker 可以取出同一事件并重试。</li>
+<li><strong>每个收件箱同一时间只应有一个活跃 Worker。</strong>这可以避免两个运行重复劳动或相互覆盖。Run 进行中途有新事件到达时，可以推入下一次运行、并入当前运行，或中断后重启。</li>
+<li><strong>Worker 应批量合并待处理事件。</strong>例如用户连续发来多条消息，Worker 可以把它们合并进一次 Run，智能体只需回复一次。</li>
+</ul>
+
+<h3>定时器（Timers）</h3>
+<p>定时器与事件收件箱配合，让持续运行的智能体具备主动性。定时器通常分为两类：跟进事项（follow-up）和周期计划（schedule）。跟进事项是智能体为自己设定的截止时间，例如检查某个回复是否到来；周期计划则是按已知节奏重复发生的任务，例如每日简报。</p>
+<p>定时器存放在独立的持久化存储中，通常是另一张数据库表，与收件箱分开。收件箱只保存已经准备好处理的事件。跟进事项和周期计划可以共用相似的数据结构，但周期计划还需要记录其重复规则。</p>
+
+<figure>
+<img src="assets/timers.png" alt="Timers 定时器与 Scheduler 流程">
+<figcaption>图：Run 设置 Follow-up；Scheduler 轮询到期的 Schedule / Follow-up，把事件加入 Event inbox</figcaption>
+</figure>
+
+<p>定时器本身不会直接启动一次 Run。取而代之的是，一个 Scheduler（调度器，通常是后台服务）按固定间隔轮询存储，把到期的定时器触发。每一轮处理中，Scheduler 会：</p>
+<ol>
+<li>扫描存储，找出到期的定时器；</li>
+<li>按类别更新每个定时器：跟进事项标记为完成；周期计划把到期时间更新到下一次触发；</li>
+<li>向收件箱加入一个事件，并唤醒 Worker。</li>
+</ol>
+<p>调度器可以自建服务，也可以使用持久化执行引擎。</p>
+
+<h3>记忆（Memory）</h3>
+<p>持续运行的智能体跨越多次互不连续的 Run 工作，依靠记忆维持连续性。</p>
+<p>与事件收件箱、定时器类似，记忆应有自己独立的存储。在我们的产品中（例如 Claude Code 的自动记忆、Messages API 的记忆工具），记忆以文件目录的形式实现。对于持续运行的智能体，这些目录应映射到持久化存储（通常是数据库或对象存储），让记忆的生命周期独立于 Worker。</p>
+<p>一条经验法则：记忆只保存智能体无法再次查到的信息。如果信息已经存在于其他系统（如 Issue 跟踪系统、CRM），应保存指针而不是副本——副本会过期，指针不会。持续运行智能体应保存的记忆分为以下几类：</p>
+<ul>
+<li><strong>用户指令（User instructions）：</strong>关于智能体行为的任何用户指令，应保存在独立文件中，并在每次 Run 开始时加载。用户不会一直在场引导智能体，因此指令必须跨 Run 延续。</li>
+<li><strong>用户笔记（User notes）：</strong>智能体保存自己了解到的用户信息，例如角色、偏好，以及用户给出过的纠正。一开始可以用一个文件；笔记增多后拆成多个小文件。后一种情况下，每次 Run 开始只加载索引，需要细节时再把单个文件读入上下文。</li>
+<li><strong>历史消息（Past messages）：</strong>智能体记录自己已经告诉过用户的内容，避免重复。可以存为每次 Run 开始加载的独立文件，也可以由 Worker 加载最近几条与用户的消息。</li>
+<li><strong>任务进度（Task progress）：</strong>每个进行中的任务对应一份进度文件，记录已完成什么、还剩什么。新的 Run 读取这份文件，从上次中断的地方继续。与用户笔记类似，每次 Run 开始只加载索引，需要细节时再读取单个文件。</li>
+</ul>
+
+<figure>
+<img src="assets/memory.png" alt="Memory 记忆文件目录结构">
+<figcaption>图：instructions.md、index.md、reported.md 每次 Run 加载；notes/、progress/ 按需读取</figcaption>
+</figure>
+
+<p>以上描述的是 Run 过程中保存下来的记忆。还可以加入“做梦（dreaming）”流程：复盘历史会话来整理记忆，替换过期条目，并发现只在多次运行之间才会显现的模式。我们关于智能体记忆的文章对此有更详细的介绍。</p>
+
+<figure>
+<img src="assets/memory-extra.gif" alt="记忆补充示意图">
+</figure>
+
+<h3>上下文窗口内部</h3>
+<p>在开始任何工作之前，智能体先加载系统提示、工具定义和记忆文件。这部分初始上下文“开销”包含在每次 Run 中，因此建议保持精简，并使用提示词缓存（prompt caching）来降低成本。</p>
+<p>新会话只携带这份初始开销和触发本次 Run 的事件；已有会话则会带回此前运行中的消息和工具调用记录。</p>
+<p>如果会话变得过长，可以压缩旧消息，或开启新会话。两种方式都会丢失细节，因此需要长期保留的信息应在过程中及时写入记忆。</p>
+
+<h3>权限（Permissions）</h3>
+<p>权限是持续运行智能体风险最高的环节。一次 Run 持有用户的访问权限，并且按设计在无人值守下运行。对于每次工具调用，智能体需要决定：自行继续、拦截，还是等待批准。</p>
+<p>权限所使用的组件与其他智能体相同：</p>
+<ul>
+<li><strong>凭证存储（Credential store）：</strong>持续运行智能体通常需要密码、访问令牌等敏感用户凭证才能发挥作用。推荐模式是在智能体环境之外设置一个代理（proxy），由代理在发出请求时附加凭证。智能体发送不带凭证的请求，代理在转发前注入真实凭证。</li>
+<li><strong>自动模式（Auto mode）：</strong>持续运行的智能体应能够在没有持续用户输入的情况下工作。我们已经在 Claude Code 的自动模式中解决了这一问题：自动模式使用分类器审查高风险操作，拦截识别出的危险动作，让 Claude 寻找更安全的方案；最重要的决策仍然需要用户复核。</li>
+<li><strong>延迟工具调用（Deferred tool calls）：</strong>在 Claude Code 中，Hook 可以延迟一个工具调用，等待用户的进一步输入。同样的模式适用于持续运行智能体——某些行动之前可能需要澄清或批准。调用被延迟时，Run 结束，会话在调用中途保存；请求展示给用户（例如通过 MCP Apps 构建的交互卡片），用户的回答作为事件回到收件箱，开启新的 Run 并恢复保存的会话。延迟调用等待回复期间，Worker 可以处理其他事件，智能体不会被阻塞。</li>
+</ul>
+
+<h3>发件箱（Outbox）</h3>
+<p>对于大多数 AI 智能体，响应在生成过程中流式传给用户，用户可以跟随 Claude 的推理过程、工具调用和最终回答。</p>
+<p>持续运行的智能体则把大部分工作放在后台完成。用户看到的是结果和少量细节，而不是完整的逐步拆解。</p>
+
+<figure>
+<img src="assets/outbox.png" alt="Outbox 发件箱与 Dispatcher 流程">
+<figcaption>图：Run 通过 Send 工具或延迟调用写入待发消息，Dispatcher 投递给用户</figcaption>
+</figure>
+
+<p>一次 Run 以三种方式之一结束：</p>
+<ul>
+<li>智能体向发件箱发送一条消息；</li>
+<li>智能体判断无需发送任何内容；</li>
+<li>智能体使用延迟工具调用来请求权限或补充输入。</li>
+</ul>
+<p>大多数持续运行智能体用一个直接把消息送达用户的“发送（send）”工具就够用了。只有当你希望控制消息节奏，或需要在发送出错后恢复时，才需要正式的发件箱。</p>
+<p>发件箱是一张独立的外发消息表，与事件收件箱对应；另有一个 Dispatcher（投递器，通常是后台服务），对应收件箱中的 Worker。Dispatcher 读取待发消息，决定投递哪些，并发送给用户。延迟工具调用的请求既可以走发件箱，也可以直接在界面中展示。</p>
+<p>除了投递本身，调节智能体发送消息的数量也很重要：消息太多会变得吵闹，太少又会漏掉用户需要知道的信息。我们建议构建评估（Evals）来找到平衡点。实践中，智能体最好先保持安静，再随时间逐步赢得用户更多的注意力。</p>
+
+<h2>各组件如何组合在一起</h2>
+<p>下面是五个基础组件组合运行的方式：</p>
+
+<figure>
+<img src="assets/overview.gif" alt="五个组件整体架构总图">
+<figcaption>图：左侧触发（Timers → Event inbox），中间运行（Run + Memory + Permissions），右侧出口（Outbox → 用户）；用户回复作为事件回到收件箱，形成闭环</figcaption>
+</figure>
+
+<p>每次 Run 都从收件箱中的事件启动，无论是用户消息、Webhook，还是定时器到期。Worker 取出事件后，在新会话或已有会话中启动一次 Run、唤醒智能体。智能体先读取记忆获取基线，在权限约束内采取行动，再把学到的新内容写回记忆。Run 结束后，智能体向发件箱推入一行记录，由 Dispatcher 把消息投递给用户。</p>
+<p>这些组件共同构成一个循环：一次 Run 可以设置一个定时器，稍后再次唤醒智能体；用户对某条消息的回复，则作为事件回到收件箱。每次 Run 虽然简短，但循环持续进行——这正是智能体在体验上“一直在线”的原因。</p>
+
+<h2>致谢</h2>
+<p class="ack">本文由 William Hu 撰写。特别感谢 Rodrigo Olivares 和 Michael Segner 做出的贡献。</p>
+
+<p class="source-note">本地副本保留了原文文字与全部配图；图片位于同目录 assets 文件夹内。如需对照原文段落，可打开同目录的 Building-always-on-agents-EN.html。</p>
+</div>
+</body>
+</html>
