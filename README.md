@@ -12,3 +12,9 @@
 5. [通过执行尝试隔离降低锁风险](agent-platform/05-attempt-isolation.md)——降低锁风险是明确目标；具体数据模型为待确认方案。
 
 阅读顺序建议按上面的编号进行。其中，第四篇定义接管的需求和约束，第五篇讨论满足这些约束的一种实现方式。
+
+## Duet VM 侧 Agent Harness
+
+以下说明整理自近期关于 Duet 新基础架构的讨论，记录 VM 侧 Harness 的边界和交互方式，不代表已有实现。
+
+- [Duet VM 侧 Agent Harness 设计说明](duet-vm-harness-设计说明.md)
