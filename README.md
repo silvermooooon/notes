@@ -18,3 +18,9 @@
 以下说明整理自近期关于 Duet 新基础架构的讨论，记录 VM 侧 Harness 的边界和交互方式，不代表已有实现。
 
 - [Duet VM 侧 Agent Harness 设计说明](duet-vm-harness-设计说明.md)
+
+## Anthropic / Claude Agent 构建阅读笔记
+
+目录：[anthropic-agent-build/](anthropic-agent-build/)（50 篇中文阅读笔记 + 索引，按「怎么构建 / 协议与能力 / 评测安全」分组）。
+
+整理自 Anthropic 与 Claude 官方文章；**不是原文转载**，完整正文请打开各篇文内来源链接。与仓库内已有的 `building-always-on-agents/`、`duet-vm-harness-设计说明.md`、`agent-platform/` 并行，不覆盖。
