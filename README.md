@@ -24,3 +24,9 @@
 目录：[anthropic-agent-build/](anthropic-agent-build/)（50 篇中文阅读笔记 + 索引，按「怎么构建 / 协议与能力 / 评测安全」分组）。
 
 整理自 Anthropic 与 Claude 官方文章；**不是原文转载**，完整正文请打开各篇文内来源链接。与仓库内已有的 `building-always-on-agents/`、`duet-vm-harness-设计说明.md`、`agent-platform/` 并行，不覆盖。
+
+## 企业内部 Personal Agent 云电脑架构调研
+
+以下文档整理自 2026-12-09 至 2026-12-10 的技术调研与企业约束讨论，梳理主流 Personal Agent 云电脑实现（Meta Muse、Grok Bot、Perplexity SPACE、Manus 等）以及 AWS / GCP、空闲挂起回收和出口凭证替换的落地推演，不代表最终实现。
+
+- [企业内部 Personal Agent 云电脑架构调研与落地方案分析](personal-agent-cloud-computer-research.md)
